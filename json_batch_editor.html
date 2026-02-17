@@ -1,0 +1,1394 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>JSON批量字段编辑器</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 16px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 32px;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            font-size: 16px;
+            opacity: 0.9;
+        }
+
+        .content {
+            padding: 30px;
+        }
+
+        .section {
+            margin-bottom: 30px;
+        }
+
+        .section-title {
+            font-size: 20px;
+            font-weight: 600;
+            margin-bottom: 15px;
+            color: #333;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .section-title::before {
+            content: '';
+            width: 4px;
+            height: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 2px;
+        }
+
+        .upload-area {
+            border: 3px dashed #667eea;
+            border-radius: 12px;
+            padding: 60px 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            background: #f8f9ff;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .upload-area::before {
+            content: '';
+            position: absolute;
+            top: -50%;
+            left: -50%;
+            width: 200%;
+            height: 200%;
+            background: linear-gradient(45deg, transparent, rgba(102, 126, 234, 0.1), transparent);
+            transform: rotate(45deg);
+            transition: all 0.6s ease;
+        }
+
+        .upload-area:hover::before {
+            left: 100%;
+        }
+
+        .upload-area:hover {
+            border-color: #764ba2;
+            background: #f0f2ff;
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(102, 126, 234, 0.2);
+        }
+
+        .upload-area.dragover {
+            border-color: #764ba2;
+            background: #e8ebff;
+            transform: scale(1.02);
+        }
+
+        .upload-icon {
+            font-size: 48px;
+            margin-bottom: 15px;
+        }
+
+        .upload-text {
+            font-size: 18px;
+            color: #667eea;
+            font-weight: 600;
+            margin-bottom: 8px;
+        }
+
+        .upload-hint {
+            font-size: 14px;
+            color: #666;
+        }
+
+        #fileInput {
+            display: none;
+        }
+
+        .file-list {
+            display: grid;
+            gap: 10px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .file-item {
+            display: flex;
+            align-items: center;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            transition: all 0.2s ease;
+            border: 2px solid transparent;
+        }
+
+        .file-item:hover {
+            background: #e9ecef;
+            transform: translateX(5px);
+        }
+
+        .file-item.selected {
+            background: #e8f4ff;
+            border: 2px solid #667eea;
+            box-shadow: 0 4px 12px rgba(102, 126, 234, 0.15);
+        }
+
+        .file-checkbox {
+            width: 20px;
+            height: 20px;
+            margin-right: 15px;
+            cursor: pointer;
+        }
+
+        .file-info {
+            flex: 1;
+        }
+
+        .file-name {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 4px;
+        }
+
+        .file-size {
+            font-size: 12px;
+            color: #666;
+        }
+
+        .file-remove {
+            padding: 6px 12px;
+            background: #dc3545;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            transition: all 0.2s ease;
+        }
+
+        .file-remove:hover {
+            background: #c82333;
+        }
+
+        .select-all-btn {
+            padding: 8px 16px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-bottom: 15px;
+            transition: all 0.2s ease;
+        }
+
+        .select-all-btn:hover {
+            background: #764ba2;
+        }
+
+        .field-list {
+            display: grid;
+            gap: 10px;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+
+        .field-item {
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+            transition: all 0.2s ease;
+        }
+
+        .field-item:hover {
+            background: #e9ecef;
+            border-left-width: 6px;
+            transform: translateX(3px);
+        }
+
+        .field-name {
+            font-weight: 600;
+            color: #333;
+            margin-bottom: 4px;
+        }
+
+        .field-type {
+            font-size: 12px;
+            color: #666;
+            font-style: italic;
+        }
+
+        .edit-controls {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        .btn {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            text-align: center;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-success {
+            background: #28a745;
+            color: white;
+        }
+
+        .btn-success:hover {
+            background: #218838;
+            transform: translateY(-2px);
+        }
+
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+
+        .btn-danger:hover {
+            background: #c82333;
+            transform: translateY(-2px);
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+            backdrop-filter: blur(4px);
+            animation: fadeIn 0.3s ease;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+            }
+            to {
+                opacity: 1;
+            }
+        }
+
+        .modal.active {
+            display: flex;
+        }
+
+        .modal-content {
+            background: white;
+            border-radius: 12px;
+            padding: 30px;
+            max-width: 600px;
+            width: 90%;
+            max-height: 80vh;
+            overflow-y: auto;
+            animation: slideUp 0.3s ease;
+        }
+
+        @keyframes slideUp {
+            from {
+                transform: translateY(50px);
+                opacity: 0;
+            }
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .modal-header {
+            font-size: 24px;
+            font-weight: 600;
+            margin-bottom: 20px;
+            color: #333;
+        }
+
+        .form-group {
+            margin-bottom: 20px;
+        }
+
+        .form-label {
+            display: block;
+            font-weight: 600;
+            margin-bottom: 8px;
+            color: #333;
+        }
+
+        .form-input {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #e0e0e0;
+            border-radius: 6px;
+            font-size: 14px;
+            transition: all 0.2s ease;
+        }
+
+        .form-input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .form-select {
+            width: 100%;
+            padding: 10px;
+            border: 2px solid #e0e0e0;
+            border-radius: 6px;
+            font-size: 14px;
+            cursor: pointer;
+        }
+
+        .modal-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: flex-end;
+            margin-top: 20px;
+        }
+
+        .preview-area {
+            background: #f8f9fa;
+            border-radius: 8px;
+            padding: 20px;
+            max-height: 500px;
+            overflow-y: auto;
+        }
+
+        .preview-code {
+            background: #282c34;
+            color: #abb2bf;
+            padding: 20px;
+            border-radius: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.6;
+            overflow-x: auto;
+            white-space: pre;
+        }
+
+        .stats {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+
+        .stat-card {
+            flex: 1;
+            min-width: 150px;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border-radius: 12px;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 25px rgba(102, 126, 234, 0.4);
+        }
+
+        .stat-number {
+            font-size: 32px;
+            font-weight: 700;
+            margin-bottom: 5px;
+        }
+
+        .stat-label {
+            font-size: 14px;
+            opacity: 0.9;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px;
+            color: #999;
+            animation: fadeIn 0.5s ease;
+        }
+
+        .empty-icon {
+            font-size: 48px;
+            margin-bottom: 15px;
+        }
+
+        .tag-input-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            padding: 10px;
+            border: 2px solid #e0e0e0;
+            border-radius: 6px;
+            min-height: 42px;
+        }
+
+        .tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            background: #667eea;
+            color: white;
+            border-radius: 16px;
+            font-size: 13px;
+        }
+
+        .tag-remove {
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        .tag-input {
+            border: none;
+            outline: none;
+            flex: 1;
+            min-width: 100px;
+            font-size: 14px;
+        }
+
+        @media (max-width: 768px) {
+            .edit-controls {
+                grid-template-columns: 1fr;
+            }
+            
+            .stats {
+                flex-direction: column;
+            }
+
+            .header h1 {
+                font-size: 24px;
+            }
+
+            .header p {
+                font-size: 14px;
+            }
+
+            .content {
+                padding: 20px;
+            }
+
+            .modal-content {
+                width: 95%;
+                padding: 20px;
+            }
+        }
+
+        /* 滚动条美化 */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1;
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            border-radius: 4px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: linear-gradient(135deg, #764ba2 0%, #667eea 100%);
+        }
+
+        /* 加载动画 */
+        @keyframes pulse {
+            0%, 100% {
+                opacity: 1;
+            }
+            50% {
+                opacity: 0.5;
+            }
+        }
+
+        .loading {
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📝 JSON批量字段编辑器</h1>
+            <p>上传多个JSON文件，批量修改公共字段（不包括content字段）</p>
+        </div>
+
+        <div class="content">
+            <!-- 统计信息 -->
+            <div class="stats">
+                <div class="stat-card">
+                    <div class="stat-number" id="fileCount">0</div>
+                    <div class="stat-label">已上传文件</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number" id="selectedCount">0</div>
+                    <div class="stat-label">已选中文件</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number" id="fieldCount">0</div>
+                    <div class="stat-label">公共字段</div>
+                </div>
+            </div>
+
+            <!-- 上传区域 -->
+            <div class="section">
+                <div class="section-title">1. 上传JSON文件</div>
+                <div class="upload-area" id="uploadArea">
+                    <div class="upload-icon">📁</div>
+                    <div class="upload-text">点击或拖拽文件到此处</div>
+                    <div class="upload-hint">支持多个JSON文件同时上传</div>
+                </div>
+                <input type="file" id="fileInput" accept=".json" multiple>
+            </div>
+
+            <!-- 文件列表 -->
+            <div class="section" id="fileListSection" style="display: none;">
+                <div class="section-title">2. 选择要编辑的文件</div>
+                <button class="select-all-btn" id="selectAllBtn">全选</button>
+                <div class="file-list" id="fileList"></div>
+            </div>
+
+            <!-- 公共字段列表 -->
+            <div class="section" id="fieldListSection" style="display: none;">
+                <div class="section-title">3. 公共字段（已排除content字段）</div>
+                <div class="field-list" id="fieldList"></div>
+            </div>
+
+            <!-- 编辑操作 -->
+            <div class="section" id="editSection" style="display: none;">
+                <div class="section-title">4. 批量编辑操作</div>
+                <div class="edit-controls">
+                    <button class="btn btn-primary" id="modifyFieldBtn">修改字段值</button>
+                    <button class="btn btn-success" id="addFieldBtn">添加新字段</button>
+                    <button class="btn btn-danger" id="deleteFieldBtn">删除字段</button>
+                </div>
+            </div>
+
+            <!-- 预览区域 -->
+            <div class="section" id="previewSection" style="display: none;">
+                <div class="section-title">5. 预览修改结果</div>
+                <div class="preview-area">
+                    <div class="preview-code" id="previewCode"></div>
+                </div>
+            </div>
+
+            <!-- 导出按钮 -->
+            <div class="section" id="exportSection" style="display: none;">
+                <div class="section-title">6. 导出文件</div>
+                <div class="edit-controls">
+                    <button class="btn btn-primary" id="downloadBtn">下载ZIP压缩包</button>
+                    <button class="btn btn-success" id="downloadMergedBtn">下载合并JSON文件</button>
+                </div>
+                <p style="margin-top: 10px; color: #666; font-size: 14px;">
+                    💡 提示：ZIP包含所有单个文件；合并JSON文件为JSON Lines格式，可直接导入微信云开发数据库
+                </p>
+            </div>
+        </div>
+    </div>
+
+    <!-- 修改字段模态框 -->
+    <div class="modal" id="modifyModal">
+        <div class="modal-content">
+            <div class="modal-header">修改字段值</div>
+            <div class="form-group">
+                <label class="form-label">选择要修改的字段</label>
+                <select class="form-select" id="modifyFieldSelect"></select>
+            </div>
+            <div class="form-group" id="modifyValueGroup">
+                <label class="form-label">新值</label>
+                <input type="text" class="form-input" id="modifyValueInput" placeholder="输入新值">
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-primary" id="confirmModifyBtn">确认修改</button>
+                <button class="btn" style="background: #6c757d; color: white;" id="cancelModifyBtn">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 添加字段模态框 -->
+    <div class="modal" id="addModal">
+        <div class="modal-content">
+            <div class="modal-header">添加新字段</div>
+            <div class="form-group">
+                <label class="form-label">字段名</label>
+                <input type="text" class="form-input" id="addFieldName" placeholder="输入字段名">
+            </div>
+            <div class="form-group">
+                <label class="form-label">字段类型</label>
+                <select class="form-select" id="addFieldType">
+                    <option value="string">字符串 (string)</option>
+                    <option value="number">数字 (number)</option>
+                    <option value="boolean">布尔值 (boolean)</option>
+                    <option value="array">数组 (array)</option>
+                </select>
+            </div>
+            <div class="form-group" id="addValueGroup">
+                <label class="form-label">字段值</label>
+                <input type="text" class="form-input" id="addFieldValue" placeholder="输入字段值">
+            </div>
+            <div class="modal-actions">
+                <button class="btn btn-success" id="confirmAddBtn">确认添加</button>
+                <button class="btn" style="background: #6c757d; color: white;" id="cancelAddBtn">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 删除字段模态框 -->
+    <div class="modal" id="deleteModal">
+        <div class="modal-content">
+            <div class="modal-header">删除字段</div>
+            <div class="form-group">
+                <label class="form-label">选择要删除的字段</label>
+                <select class="form-select" id="deleteFieldSelect"></select>
+            </div>
+            <p style="color: #dc3545; margin: 15px 0;">⚠️ 警告：此操作将从选中的文件中永久删除该字段，无法撤销！</p>
+            <div class="modal-actions">
+                <button class="btn btn-danger" id="confirmDeleteBtn">确认删除</button>
+                <button class="btn" style="background: #6c757d; color: white;" id="cancelDeleteBtn">取消</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 应用状态
+        const appState = {
+            files: [],
+            commonFields: [],
+            excludedFields: ['content']
+        };
+
+        // DOM元素
+        const elements = {
+            uploadArea: document.getElementById('uploadArea'),
+            fileInput: document.getElementById('fileInput'),
+            fileList: document.getElementById('fileList'),
+            fileListSection: document.getElementById('fileListSection'),
+            fieldList: document.getElementById('fieldList'),
+            fieldListSection: document.getElementById('fieldListSection'),
+            editSection: document.getElementById('editSection'),
+            previewSection: document.getElementById('previewSection'),
+            exportSection: document.getElementById('exportSection'),
+            selectAllBtn: document.getElementById('selectAllBtn'),
+            fileCount: document.getElementById('fileCount'),
+            selectedCount: document.getElementById('selectedCount'),
+            fieldCount: document.getElementById('fieldCount'),
+            previewCode: document.getElementById('previewCode')
+        };
+
+        // 文件上传功能
+        elements.uploadArea.addEventListener('click', () => {
+            elements.fileInput.click();
+        });
+
+        elements.fileInput.addEventListener('change', (e) => {
+            handleFiles(e.target.files);
+        });
+
+        // 拖拽上传
+        elements.uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            elements.uploadArea.classList.add('dragover');
+        });
+
+        elements.uploadArea.addEventListener('dragleave', () => {
+            elements.uploadArea.classList.remove('dragover');
+        });
+
+        elements.uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            elements.uploadArea.classList.remove('dragover');
+            const files = Array.from(e.dataTransfer.files).filter(f => f.name.endsWith('.json'));
+            handleFiles(files);
+        });
+
+        // 处理文件上传
+        function handleFiles(files) {
+            if (files.length === 0) return;
+
+            Array.from(files).forEach(file => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const jsonData = JSON.parse(e.target.result);
+                        appState.files.push({
+                            name: file.name,
+                            originalData: jsonData,
+                            modifiedData: JSON.parse(JSON.stringify(jsonData)),
+                            selected: true
+                        });
+                        updateUI();
+                    } catch (error) {
+                        alert(`文件 ${file.name} 解析失败：${error.message}`);
+                    }
+                };
+                reader.readAsText(file);
+            });
+        }
+
+        // 更新UI
+        function updateUI() {
+            updateStats();
+            renderFileList();
+            identifyCommonFields();
+            renderFieldList();
+            updateSectionVisibility();
+            updatePreview();
+        }
+
+        // 更新统计信息
+        function updateStats() {
+            elements.fileCount.textContent = appState.files.length;
+            elements.selectedCount.textContent = appState.files.filter(f => f.selected).length;
+            elements.fieldCount.textContent = appState.commonFields.length;
+        }
+
+        // 渲染文件列表
+        function renderFileList() {
+            if (appState.files.length === 0) {
+                elements.fileList.innerHTML = '<div class="empty-state"><div class="empty-icon">📭</div><div>暂无文件</div></div>';
+                return;
+            }
+
+            elements.fileList.innerHTML = appState.files.map((file, index) => `
+                <div class="file-item ${file.selected ? 'selected' : ''}">
+                    <input type="checkbox" class="file-checkbox" ${file.selected ? 'checked' : ''} 
+                           onchange="toggleFileSelection(${index})">
+                    <div class="file-info">
+                        <div class="file-name">${file.name}</div>
+                        <div class="file-size">${(JSON.stringify(file.originalData).length / 1024).toFixed(2)} KB</div>
+                    </div>
+                    <button class="file-remove" onclick="removeFile(${index})">删除</button>
+                </div>
+            `).join('');
+        }
+
+        // 切换文件选择
+        function toggleFileSelection(index) {
+            appState.files[index].selected = !appState.files[index].selected;
+            updateUI();
+        }
+
+        // 删除文件
+        function removeFile(index) {
+            appState.files.splice(index, 1);
+            updateUI();
+        }
+
+        // 全选/取消全选
+        elements.selectAllBtn.addEventListener('click', () => {
+            const allSelected = appState.files.every(f => f.selected);
+            appState.files.forEach(f => f.selected = !allSelected);
+            elements.selectAllBtn.textContent = allSelected ? '全选' : '取消全选';
+            updateUI();
+        });
+
+        // 更新区域可见性
+        function updateSectionVisibility() {
+            const hasFiles = appState.files.length > 0;
+            const hasSelected = appState.files.some(f => f.selected);
+            
+            elements.fileListSection.style.display = hasFiles ? 'block' : 'none';
+            elements.fieldListSection.style.display = hasFiles ? 'block' : 'none';
+            elements.editSection.style.display = hasSelected ? 'block' : 'none';
+            elements.previewSection.style.display = hasSelected ? 'block' : 'none';
+            elements.exportSection.style.display = hasSelected ? 'block' : 'none';
+        }
+
+        // 识别公共字段（排除content字段）
+        function identifyCommonFields() {
+            if (appState.files.length === 0) {
+                appState.commonFields = [];
+                return;
+            }
+
+            // 获取第一个文件的所有字段
+            const firstFileFields = Object.keys(appState.files[0].originalData);
+            
+            // 找出所有文件都有的字段
+            appState.commonFields = firstFileFields.filter(field => {
+                // 排除content字段
+                if (appState.excludedFields.includes(field)) {
+                    return false;
+                }
+                
+                // 检查是否所有文件都有这个字段
+                return appState.files.every(file => 
+                    file.originalData.hasOwnProperty(field)
+                );
+            });
+        }
+
+        // 获取字段类型
+        function getFieldType(value) {
+            if (Array.isArray(value)) return 'array';
+            if (value === null) return 'null';
+            return typeof value;
+        }
+
+        // 渲染字段列表
+        function renderFieldList() {
+            if (appState.commonFields.length === 0) {
+                elements.fieldList.innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><div>暂无公共字段</div></div>';
+                return;
+            }
+
+            elements.fieldList.innerHTML = appState.commonFields.map(field => {
+                const firstFile = appState.files[0];
+                const fieldValue = firstFile.modifiedData[field];
+                const fieldType = getFieldType(fieldValue);
+                
+                // 显示字段值的预览
+                let valuePreview = '';
+                if (fieldType === 'array') {
+                    valuePreview = `[${fieldValue.length}项]`;
+                } else if (fieldType === 'object') {
+                    valuePreview = '{...}';
+                } else {
+                    valuePreview = String(fieldValue).substring(0, 50);
+                    if (String(fieldValue).length > 50) valuePreview += '...';
+                }
+
+                return `
+                    <div class="field-item">
+                        <div class="field-name">${field}</div>
+                        <div class="field-type">类型: ${fieldType} | 示例: ${valuePreview}</div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // 更新预览
+        function updatePreview() {
+            const selectedFiles = appState.files.filter(f => f.selected);
+            if (selectedFiles.length === 0) {
+                elements.previewCode.textContent = '请选择至少一个文件';
+                return;
+            }
+
+            // 显示第一个选中文件的预览
+            const previewData = selectedFiles[0].modifiedData;
+            elements.previewCode.textContent = JSON.stringify(previewData, null, 2);
+        }
+
+        // 修改字段功能
+        const modifyModal = document.getElementById('modifyModal');
+        const modifyFieldSelect = document.getElementById('modifyFieldSelect');
+        const modifyValueInput = document.getElementById('modifyValueInput');
+        const modifyValueGroup = document.getElementById('modifyValueGroup');
+        const modifyFieldBtn = document.getElementById('modifyFieldBtn');
+        const confirmModifyBtn = document.getElementById('confirmModifyBtn');
+        const cancelModifyBtn = document.getElementById('cancelModifyBtn');
+
+        let currentModifyFieldType = 'string';
+        let modifyTagsArray = [];
+
+        modifyFieldBtn.addEventListener('click', () => {
+            const selectedFiles = appState.files.filter(f => f.selected);
+            if (selectedFiles.length === 0) {
+                alert('请先选择要编辑的文件');
+                return;
+            }
+
+            // 填充字段选择下拉框
+            modifyFieldSelect.innerHTML = appState.commonFields.map(field => 
+                `<option value="${field}">${field}</option>`
+            ).join('');
+
+            // 监听字段选择变化
+            modifyFieldSelect.onchange = () => {
+                const selectedField = modifyFieldSelect.value;
+                const firstFile = appState.files[0];
+                const fieldValue = firstFile.modifiedData[selectedField];
+                currentModifyFieldType = getFieldType(fieldValue);
+
+                // 根据字段类型显示不同的输入控件
+                if (currentModifyFieldType === 'array') {
+                    modifyTagsArray = Array.isArray(fieldValue) ? [...fieldValue] : [];
+                    renderTagInput(modifyValueGroup, modifyTagsArray, (tags) => {
+                        modifyTagsArray = tags;
+                    });
+                } else {
+                    modifyValueGroup.innerHTML = `
+                        <label class="form-label">新值</label>
+                        <input type="${currentModifyFieldType === 'number' ? 'number' : 'text'}" 
+                               class="form-input" id="modifyValueInput" 
+                               placeholder="输入新值" 
+                               value="${currentModifyFieldType === 'boolean' ? '' : fieldValue}">
+                    `;
+                    
+                    if (currentModifyFieldType === 'boolean') {
+                        modifyValueGroup.innerHTML = `
+                            <label class="form-label">新值</label>
+                            <select class="form-select" id="modifyValueInput">
+                                <option value="true" ${fieldValue === true ? 'selected' : ''}>true</option>
+                                <option value="false" ${fieldValue === false ? 'selected' : ''}>false</option>
+                            </select>
+                        `;
+                    }
+                }
+            };
+
+            // 触发初始化
+            modifyFieldSelect.onchange();
+            modifyModal.classList.add('active');
+        });
+
+        confirmModifyBtn.addEventListener('click', () => {
+            const selectedField = modifyFieldSelect.value;
+            let newValue;
+
+            if (currentModifyFieldType === 'array') {
+                newValue = modifyTagsArray;
+            } else {
+                const input = document.getElementById('modifyValueInput');
+                if (currentModifyFieldType === 'number') {
+                    newValue = parseFloat(input.value);
+                } else if (currentModifyFieldType === 'boolean') {
+                    newValue = input.value === 'true';
+                } else {
+                    newValue = input.value;
+                }
+            }
+
+            // 批量修改选中文件的字段
+            appState.files.forEach(file => {
+                if (file.selected) {
+                    file.modifiedData[selectedField] = currentModifyFieldType === 'array' 
+                        ? [...newValue] 
+                        : newValue;
+                }
+            });
+
+            modifyModal.classList.remove('active');
+            updateUI();
+            alert(`成功修改 ${appState.files.filter(f => f.selected).length} 个文件的 "${selectedField}" 字段`);
+        });
+
+        cancelModifyBtn.addEventListener('click', () => {
+            modifyModal.classList.remove('active');
+        });
+
+        // 标签输入组件
+        function renderTagInput(container, tags, onChange) {
+            container.innerHTML = `
+                <label class="form-label">新值（数组）</label>
+                <div class="tag-input-container" id="tagContainer"></div>
+            `;
+
+            const tagContainer = document.getElementById('tagContainer');
+            
+            function render() {
+                tagContainer.innerHTML = tags.map((tag, index) => `
+                    <span class="tag">
+                        ${tag}
+                        <span class="tag-remove" onclick="removeTag(${index})">×</span>
+                    </span>
+                `).join('') + '<input type="text" class="tag-input" id="tagInput" placeholder="输入后按回车添加">';
+
+                const tagInput = document.getElementById('tagInput');
+                tagInput.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter' && tagInput.value.trim()) {
+                        tags.push(tagInput.value.trim());
+                        onChange(tags);
+                        render();
+                    }
+                });
+            }
+
+            window.removeTag = (index) => {
+                tags.splice(index, 1);
+                onChange(tags);
+                render();
+            };
+
+            render();
+        }
+
+        // 添加字段功能
+        const addModal = document.getElementById('addModal');
+        const addFieldName = document.getElementById('addFieldName');
+        const addFieldType = document.getElementById('addFieldType');
+        const addFieldValue = document.getElementById('addFieldValue');
+        const addValueGroup = document.getElementById('addValueGroup');
+        const addFieldBtn = document.getElementById('addFieldBtn');
+        const confirmAddBtn = document.getElementById('confirmAddBtn');
+        const cancelAddBtn = document.getElementById('cancelAddBtn');
+
+        let addTagsArray = [];
+
+        addFieldBtn.addEventListener('click', () => {
+            const selectedFiles = appState.files.filter(f => f.selected);
+            if (selectedFiles.length === 0) {
+                alert('请先选择要编辑的文件');
+                return;
+            }
+
+            addFieldName.value = '';
+            addFieldType.value = 'string';
+            addFieldValue.value = '';
+            addTagsArray = [];
+            
+            // 监听类型变化
+            addFieldType.onchange = () => {
+                const type = addFieldType.value;
+                if (type === 'array') {
+                    renderTagInput(addValueGroup, addTagsArray, (tags) => {
+                        addTagsArray = tags;
+                    });
+                } else if (type === 'boolean') {
+                    addValueGroup.innerHTML = `
+                        <label class="form-label">字段值</label>
+                        <select class="form-select" id="addFieldValue">
+                            <option value="true">true</option>
+                            <option value="false">false</option>
+                        </select>
+                    `;
+                } else if (type === 'number') {
+                    addValueGroup.innerHTML = `
+                        <label class="form-label">字段值</label>
+                        <input type="number" class="form-input" id="addFieldValue" placeholder="输入数字">
+                    `;
+                } else {
+                    addValueGroup.innerHTML = `
+                        <label class="form-label">字段值</label>
+                        <input type="text" class="form-input" id="addFieldValue" placeholder="输入字段值">
+                    `;
+                }
+            };
+
+            addModal.classList.add('active');
+        });
+
+        confirmAddBtn.addEventListener('click', () => {
+            const fieldName = addFieldName.value.trim();
+            const fieldType = addFieldType.value;
+
+            if (!fieldName) {
+                alert('请输入字段名');
+                return;
+            }
+
+            let fieldValue;
+            if (fieldType === 'array') {
+                fieldValue = addTagsArray;
+            } else {
+                const input = document.getElementById('addFieldValue');
+                if (fieldType === 'number') {
+                    fieldValue = parseFloat(input.value);
+                    if (isNaN(fieldValue)) {
+                        alert('请输入有效的数字');
+                        return;
+                    }
+                } else if (fieldType === 'boolean') {
+                    fieldValue = input.value === 'true';
+                } else {
+                    fieldValue = input.value;
+                }
+            }
+
+            // 批量添加字段到选中文件
+            appState.files.forEach(file => {
+                if (file.selected) {
+                    file.modifiedData[fieldName] = fieldType === 'array' 
+                        ? [...fieldValue] 
+                        : fieldValue;
+                }
+            });
+
+            addModal.classList.remove('active');
+            identifyCommonFields();
+            updateUI();
+            alert(`成功为 ${appState.files.filter(f => f.selected).length} 个文件添加 "${fieldName}" 字段`);
+        });
+
+        cancelAddBtn.addEventListener('click', () => {
+            addModal.classList.remove('active');
+        });
+
+        // 删除字段功能
+        const deleteModal = document.getElementById('deleteModal');
+        const deleteFieldSelect = document.getElementById('deleteFieldSelect');
+        const deleteFieldBtn = document.getElementById('deleteFieldBtn');
+        const confirmDeleteBtn = document.getElementById('confirmDeleteBtn');
+        const cancelDeleteBtn = document.getElementById('cancelDeleteBtn');
+
+        deleteFieldBtn.addEventListener('click', () => {
+            const selectedFiles = appState.files.filter(f => f.selected);
+            if (selectedFiles.length === 0) {
+                alert('请先选择要编辑的文件');
+                return;
+            }
+
+            if (appState.commonFields.length === 0) {
+                alert('没有可删除的公共字段');
+                return;
+            }
+
+            // 填充字段选择下拉框
+            deleteFieldSelect.innerHTML = appState.commonFields.map(field => 
+                `<option value="${field}">${field}</option>`
+            ).join('');
+
+            deleteModal.classList.add('active');
+        });
+
+        confirmDeleteBtn.addEventListener('click', () => {
+            const fieldToDelete = deleteFieldSelect.value;
+
+            if (!confirm(`确定要删除字段 "${fieldToDelete}" 吗？此操作无法撤销！`)) {
+                return;
+            }
+
+            // 批量删除选中文件的字段
+            appState.files.forEach(file => {
+                if (file.selected) {
+                    delete file.modifiedData[fieldToDelete];
+                }
+            });
+
+            deleteModal.classList.remove('active');
+            identifyCommonFields();
+            updateUI();
+            alert(`成功从 ${appState.files.filter(f => f.selected).length} 个文件中删除 "${fieldToDelete}" 字段`);
+        });
+
+        cancelDeleteBtn.addEventListener('click', () => {
+            deleteModal.classList.remove('active');
+        });
+
+        // 点击模态框外部关闭
+        [modifyModal, addModal, deleteModal].forEach(modal => {
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    modal.classList.remove('active');
+                }
+            });
+        });
+
+        // 下载功能
+        const downloadBtn = document.getElementById('downloadBtn');
+        const downloadMergedBtn = document.getElementById('downloadMergedBtn');
+
+        // 下载ZIP压缩包
+        downloadBtn.addEventListener('click', () => {
+            const selectedFiles = appState.files.filter(f => f.selected);
+            
+            if (selectedFiles.length === 0) {
+                alert('请先选择要下载的文件');
+                return;
+            }
+
+            if (selectedFiles.length === 1) {
+                // 单个文件直接下载
+                downloadSingleFile(selectedFiles[0]);
+            } else {
+                // 多个文件打包下载
+                downloadMultipleFiles(selectedFiles);
+            }
+        });
+
+        // 下载合并的JSON Lines文件（用于微信云开发数据库导入）
+        downloadMergedBtn.addEventListener('click', () => {
+            const selectedFiles = appState.files.filter(f => f.selected);
+            
+            if (selectedFiles.length === 0) {
+                alert('请先选择要下载的文件');
+                return;
+            }
+
+            downloadMergedJsonLines(selectedFiles);
+        });
+
+        function downloadSingleFile(file) {
+            const jsonStr = JSON.stringify(file.modifiedData, null, 2);
+            const blob = new Blob([jsonStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = file.name;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        async function downloadMultipleFiles(files) {
+            if (!window.JSZip) {
+                alert('JSZip库加载失败，请检查网络连接后刷新页面重试');
+                return;
+            }
+
+            if (!confirm(`将打包下载 ${files.length} 个文件为ZIP压缩包，是否继续？`)) {
+                return;
+            }
+
+            try {
+                // 创建ZIP实例
+                const zip = new JSZip();
+                
+                // 添加所有文件到ZIP
+                files.forEach(file => {
+                    const jsonStr = JSON.stringify(file.modifiedData, null, 2);
+                    zip.file(file.name, jsonStr);
+                });
+
+                // 生成ZIP文件
+                const content = await zip.generateAsync({
+                    type: 'blob',
+                    compression: 'DEFLATE',
+                    compressionOptions: {
+                        level: 9
+                    }
+                });
+
+                // 下载ZIP文件
+                const url = URL.createObjectURL(content);
+                const a = document.createElement('a');
+                a.href = url;
+                
+                // 生成带时间戳的文件名
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
+                a.download = `json_files_${timestamp}.zip`;
+                
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                alert(`成功打包下载 ${files.length} 个文件！`);
+            } catch (error) {
+                console.error('打包下载失败:', error);
+                alert(`打包下载失败：${error.message}`);
+            }
+        }
+
+        // 下载合并的JSON Lines文件（微信云开发数据库格式）
+        function downloadMergedJsonLines(files) {
+            if (!confirm(`将合并 ${files.length} 个文件为JSON Lines格式，用于微信云开发数据库导入，是否继续？`)) {
+                return;
+            }
+
+            try {
+                // 将每个JSON对象压缩成单行，用换行符分隔
+                const jsonLines = files.map(file => {
+                    // 压缩成单行JSON（不带缩进）
+                    return JSON.stringify(file.modifiedData, null, 0);
+                }).join('\n');
+
+                // 创建Blob并下载
+                const blob = new Blob([jsonLines], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                
+                // 生成带时间戳的文件名
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
+                a.download = `final_combined_speeches_${timestamp}.json`;
+                
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+
+                alert(`成功合并 ${files.length} 个文件为JSON Lines格式！\n\n📂 文件已下载，可直接导入微信云开发数据库。`);
+            } catch (error) {
+                console.error('合并下载失败:', error);
+                alert(`合并下载失败：${error.message}`);
+            }
+        }
+
+        // 错误处理和用户提示
+        window.addEventListener('error', (e) => {
+            console.error('发生错误:', e.error);
+        });
+
+        // 防止意外关闭页面时丢失数据
+        window.addEventListener('beforeunload', (e) => {
+            if (appState.files.length > 0) {
+                const hasModifications = appState.files.some(file => 
+                    JSON.stringify(file.originalData) !== JSON.stringify(file.modifiedData)
+                );
+                
+                if (hasModifications) {
+                    e.preventDefault();
+                    e.returnValue = '您有未保存的修改，确定要离开吗？';
+                    return e.returnValue;
+                }
+            }
+        });
+
+        // 键盘快捷键
+        document.addEventListener('keydown', (e) => {
+            // Ctrl/Cmd + S 保存
+            if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+                e.preventDefault();
+                if (appState.files.filter(f => f.selected).length > 0) {
+                    downloadBtn.click();
+                }
+            }
+            
+            // ESC 关闭模态框
+            if (e.key === 'Escape') {
+                modifyModal.classList.remove('active');
+                addModal.classList.remove('active');
+                deleteModal.classList.remove('active');
+            }
+        });
+
+        // 初始化提示
+        console.log('%c欢迎使用JSON批量字段编辑器！', 'color: #667eea; font-size: 16px; font-weight: bold;');
+        console.log('%c快捷键提示：', 'color: #764ba2; font-weight: bold;');
+        console.log('- Ctrl/Cmd + S: 下载选中的文件');
+        console.log('- ESC: 关闭模态框');
+    </script>
+</body>
+</html>
