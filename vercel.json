@@ -2,6 +2,10 @@
   "version": 2,
   "public": true,
   "cleanUrls": true,
-  "trailingSlash": false
+  "trailingSlash": false,
+  "routes": [
+    { "src": "/", "dest": "/json_table_editor.html" },
+    { "src": "/json_table_editor", "dest": "/json_table_editor.html" },
+    { "src": "/json_batch_editor", "dest": "/json_batch_editor.html" }
+  ]
 }
-

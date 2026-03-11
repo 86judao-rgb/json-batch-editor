@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON Table Editor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap');
+:root {
+  --bg0:#0d1117; --bg1:#161b22; --bg2:#1c2128; --bg3:#21262d;
+  --border:#30363d; --border2:#21262d;
+  --accent:#00d4aa; --accent-dim:rgba(0,212,170,0.1); --accent2:#00b894;
+  --t1:#e6edf3; --t2:#8b949e; --t3:#484f58;
+  --red:#f85149; --yellow:#d29922; --blue:#58a6ff; --purple:#bc8cff; --orange:#ffa657;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body { font-family:'IBM Plex Sans',sans-serif; background:var(--bg0); color:var(--t1); height:100vh; display:flex; flex-direction:column; overflow:hidden; }
+
+/* TOPBAR */
+.topbar { height:54px; background:var(--bg1); border-bottom:1px solid var(--border); display:flex; align-items:center; padding:0 20px; gap:12px; flex-shrink:0; }
+.logo { font-family:'JetBrains Mono',monospace; font-size:14px; font-weight:600; color:var(--accent); display:flex; align-items:center; gap:9px; margin-right:6px; }
+.logo-box { width:28px; height:28px; background:var(--accent); border-radius:6px; display:flex; align-items:center; justify-content:center; color:var(--bg0); font-size:15px; font-weight:700; }
+.sep { width:1px; height:24px; background:var(--border); }
+.tbtn { display:flex; align-items:center; gap:6px; padding:6px 13px; border-radius:6px; border:1px solid var(--border); background:transparent; color:var(--t2); font-size:13px; font-family:'IBM Plex Sans',sans-serif; font-weight:500; cursor:pointer; transition:all 0.15s; white-space:nowrap; }
+.tbtn:hover { background:var(--bg3); color:var(--t1); border-color:var(--t3); }
+.tbtn.accent { background:var(--accent); color:var(--bg0); border-color:var(--accent); font-weight:600; }
+.tbtn.accent:hover { background:var(--accent2); border-color:var(--accent2); }
+.tbtn.red { color:var(--red); }
+.tbtn.red:hover { background:rgba(248,81,73,0.1); border-color:var(--red); }
+.spacer { flex:1; }
+.pill { font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--t2); background:var(--bg2); border:1px solid var(--border); border-radius:20px; padding:3px 12px; display:flex; align-items:center; gap:6px; }
+.pill-n { color:var(--accent); font-weight:600; }
+
+/* TOOLBAR */
+.toolbar { height:42px; background:var(--bg1); border-bottom:1px solid var(--border2); display:flex; align-items:center; padding:0 16px; gap:6px; flex-shrink:0; }
+.tb-info { font-size:12px; color:var(--t2); font-family:'JetBrains Mono',monospace; background:var(--bg2); border:1px solid var(--border); border-radius:4px; padding:3px 10px; }
+.tb-info .hl { color:var(--accent); }
+.tbbtn { display:flex; align-items:center; gap:5px; padding:4px 10px; border-radius:5px; border:1px solid transparent; background:transparent; color:var(--t2); font-size:12px; font-family:'IBM Plex Sans',sans-serif; cursor:pointer; transition:all 0.15s; }
+.tbbtn:hover { background:var(--bg3); color:var(--t1); border-color:var(--border); }
+.tbbtn.on { background:var(--accent-dim); color:var(--accent); border-color:rgba(0,212,170,0.3); }
+
+/* MAIN */
+.main { flex:1; overflow:hidden; display:flex; flex-direction:column; position:relative; }
+.empty { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:18px; color:var(--t3); cursor:pointer; }
+.empty.hidden { display:none; }
+.empty-ring { width:80px; height:80px; border:2px dashed var(--border); border-radius:16px; display:flex; align-items:center; justify-content:center; font-size:30px; transition:all 0.25s; }
+.empty:hover .empty-ring { border-color:var(--accent); }
+.empty-title { font-size:17px; font-weight:600; color:var(--t2); }
+.empty-sub { font-size:12.5px; color:var(--t3); text-align:center; line-height:1.7; max-width:320px; }
+.drop-ov { position:absolute; inset:0; z-index:50; background:rgba(0,212,170,0.06); border:2px dashed var(--accent); border-radius:10px; margin:16px; display:flex; align-items:center; justify-content:center; font-size:20px; font-weight:600; color:var(--accent); gap:12px; pointer-events:none; opacity:0; transition:opacity 0.2s; }
+.drop-ov.show { opacity:1; }
+
+/* TABLE */
+.tbl-wrap { flex:1; overflow:auto; display:none; }
+.tbl-wrap.show { display:block; }
+table { border-collapse:collapse; min-width:100%; font-family:'JetBrains Mono',monospace; font-size:12.5px; }
+thead th { position:sticky; top:0; z-index:10; background:var(--bg2); border-bottom:2px solid var(--border); border-right:1px solid var(--border); white-space:nowrap; user-select:none; padding:0; }
+.th-in { display:flex; align-items:center; gap:6px; padding:9px 14px; min-width:150px; max-width:280px; cursor:pointer; transition:background 0.12s; }
+.th-in:hover { background:var(--bg3); }
+.th-chk { min-width:46px; max-width:46px; justify-content:center; padding:9px 0; cursor:default; }
+.th-fn { min-width:200px; max-width:300px; cursor:default; }
+.th-lbl { font-size:11px; font-weight:600; color:var(--t2); letter-spacing:0.4px; text-transform:uppercase; flex:1; overflow:hidden; text-overflow:ellipsis; }
+.th-badge { font-size:9px; padding:1px 5px; border-radius:3px; background:var(--bg0); color:var(--t3); border:1px solid var(--border); text-transform:none; font-weight:400; letter-spacing:0; }
+.th-edit { opacity:0; font-size:10px; color:var(--accent); transition:opacity 0.12s; }
+.th-in:hover .th-edit { opacity:1; }
+tbody tr { border-bottom:1px solid var(--border2); transition:background 0.1s; }
+tbody tr:nth-child(odd) { background:#0d1117; }
+tbody tr:nth-child(even) { background:#161b22; }
+tbody tr:hover { background:var(--bg3) !important; }
+tbody tr.sel { background:rgba(0,212,170,0.07) !important; box-shadow:inset 3px 0 0 var(--accent); }
+td { border-right:1px solid var(--border2); padding:0; vertical-align:middle; }
+td.td-chk { width:46px; text-align:center; padding:8px 0; }
+td.td-fn { padding:0 14px; color:var(--blue); font-size:12px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:300px; }
+.fn-in { display:flex; align-items:center; gap:8px; padding:7px 0; }
+.fdot { width:6px; height:6px; border-radius:50%; background:var(--blue); flex-shrink:0; }
+.cell { padding:8px 14px; min-height:38px; display:flex; align-items:center; cursor:text; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; transition:background 0.1s; position:relative; max-width:280px; }
+.cell:hover { background:rgba(255,255,255,0.035); }
+.cell:hover::after { content:'✎'; position:absolute; right:8px; top:50%; transform:translateY(-50%); font-size:10px; color:var(--t3); }
+.v-null { color:var(--t3); font-style:italic; }
+.v-bool { color:var(--purple); }
+.v-num { color:var(--orange); }
+.v-arr { color:var(--yellow); }
+.v-obj { color:var(--t3); font-style:italic; }
+.v-str { color:var(--t1); }
+.cell.editing { padding:0; background:rgba(0,84,166,0.2) !important; box-shadow:inset 0 0 0 2px var(--accent); z-index:5; }
+.cell input { width:100%; min-height:38px; padding:8px 14px; background:transparent; border:none; outline:none; color:var(--t1); font-family:'JetBrains Mono',monospace; font-size:12.5px; }
+.chk { width:15px; height:15px; accent-color:var(--accent); cursor:pointer; }
+
+/* SCROLLBAR */
+::-webkit-scrollbar { width:7px; height:7px; }
+::-webkit-scrollbar-track { background:var(--bg0); }
+::-webkit-scrollbar-thumb { background:var(--border); border-radius:4px; }
+::-webkit-scrollbar-thumb:hover { background:var(--t3); }
+::-webkit-scrollbar-corner { background:var(--bg0); }
+
+/* MODAL */
+.overlay { position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:999; display:flex; align-items:center; justify-content:center; backdrop-filter:blur(4px); opacity:0; pointer-events:none; transition:opacity 0.2s; }
+.overlay.open { opacity:1; pointer-events:all; }
+.modal { background:var(--bg1); border:1px solid var(--border); border-radius:12px; padding:28px; width:480px; max-width:95vw; box-shadow:0 16px 48px rgba(0,0,0,0.6); transform:translateY(12px); transition:transform 0.2s; }
+.overlay.open .modal { transform:translateY(0); }
+.modal-title { font-size:15px; font-weight:600; margin-bottom:5px; }
+.modal-sub { font-size:12px; color:var(--t3); margin-bottom:20px; line-height:1.5; }
+.modal-lbl { display:block; font-size:11px; font-weight:600; color:var(--t3); text-transform:uppercase; letter-spacing:0.5px; margin-bottom:7px; }
+.modal-inp { width:100%; padding:9px 12px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--t1); font-family:'JetBrains Mono',monospace; font-size:13px; outline:none; transition:border-color 0.15s; margin-bottom:16px; }
+.modal-inp:focus { border-color:var(--accent); }
+.modal-sel { width:100%; padding:9px 12px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; color:var(--t1); font-family:'JetBrains Mono',monospace; font-size:13px; outline:none; margin-bottom:16px; cursor:pointer; }
+.modal-foot { display:flex; justify-content:flex-end; gap:10px; margin-top:4px; }
+.mbtn { padding:8px 18px; border-radius:6px; border:1px solid var(--border); background:var(--bg2); color:var(--t2); font-size:13px; font-family:'IBM Plex Sans',sans-serif; font-weight:500; cursor:pointer; transition:all 0.15s; }
+.mbtn:hover { background:var(--bg3); color:var(--t1); }
+.mbtn.primary { background:var(--accent); border-color:var(--accent); color:var(--bg0); font-weight:600; }
+.mbtn.primary:hover { background:var(--accent2); }
+.mbtn.danger { background:transparent; border-color:var(--red); color:var(--red); }
+.mbtn.danger:hover { background:rgba(248,81,73,0.1); }
+.tag-row { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; min-height:28px; }
+.tag { display:inline-flex; align-items:center; gap:5px; padding:3px 9px; background:var(--bg3); border:1px solid var(--border); border-radius:4px; font-size:12px; font-family:'JetBrains Mono',monospace; color:var(--t1); }
+.tag-x { cursor:pointer; color:var(--t3); }
+.tag-x:hover { color:var(--red); }
+.tag-add-row { display:flex; gap:6px; }
+
+/* TOAST */
+.toast-wrap { position:fixed; bottom:24px; right:24px; z-index:2000; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
+.toast { padding:11px 18px; background:var(--bg2); border:1px solid var(--border); border-radius:8px; font-size:13px; color:var(--t1); box-shadow:0 8px 24px rgba(0,0,0,0.4); display:flex; align-items:center; gap:10px; border-left:3px solid var(--accent); animation:toastIn 0.25s ease; }
+.toast.err { border-left-color:var(--red); }
+@keyframes toastIn { from{transform:translateX(40px);opacity:0} to{transform:translateX(0);opacity:1} }
+
+/* BATCH FILL HIGHLIGHT */
+thead th.col-highlight .th-in { background:var(--accent-dim); }
+</style>
+</head>
+<body>
+<input type="file" id="fileInput" accept=".json" multiple style="display:none">
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <div class="logo"><div class="logo-box">{}</div>JSON Table Editor</div>
+  <div class="sep"></div>
+  <button class="tbtn accent" onclick="document.getElementById('fileInput').click()">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 1.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 2.707V11.5a.5.5 0 0 1-1 0V2.707L5.354 4.854a.5.5 0 1 1-.708-.708l3-3z"/></svg>
+    上传 JSON
+  </button>
+  <button class="tbtn" onclick="openAddColModal()">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4z"/></svg>
+    添加字段列
+  </button>
+  <button class="tbtn" onclick="openDelColModal()">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M6.5 1h3a.5.5 0 0 1 .5.5v1H6v-1a.5.5 0 0 1 .5-.5ZM11 2.5v-1A1.5 1.5 0 0 0 9.5 0h-3A1.5 1.5 0 0 0 5 1.5v1H2.506a.58.58 0 0 0-.01 0H1.5a.5.5 0 0 0 0 1h.538l.853 10.66A2 2 0 0 0 4.885 16h6.23a2 2 0 0 0 1.994-1.84l.853-10.66h.538a.5.5 0 0 0 0-1h-.995a.59.59 0 0 0-.01 0H11Zm1.958 1-.846 10.58a1 1 0 0 1-.997.92h-6.23a1 1 0 0 1-.997-.92L3.042 3.5h9.916Zm-7.487 1a.5.5 0 0 1 .528.47l.5 8.5a.5.5 0 0 1-.998.06L5 5.03a.5.5 0 0 1 .47-.53Zm5.058 0a.5.5 0 0 1 .47.53l-.5 8.5a.5.5 0 1 1-.998-.06l.5-8.5a.5.5 0 0 1 .528-.47ZM8 4.5a.5.5 0 0 1 .5.5v8.5a.5.5 0 0 1-1 0V5a.5.5 0 0 1 .5-.5Z"/></svg>
+    删除字段列
+  </button>
+  <div class="sep"></div>
+  <button class="tbtn" onclick="exportSelected('zip')">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/></svg>
+    导出 ZIP
+  </button>
+  <button class="tbtn" onclick="exportSelected('jsonl')">导出 JSON Lines</button>
+  <div class="spacer"></div>
+  <div class="pill">文件 <span class="pill-n" id="statFiles">0</span> &nbsp;|  已选 <span class="pill-n" id="statSel">0</span> &nbsp;|  字段 <span class="pill-n" id="statCols">0</span></div>
+</div>
+
+<!-- TOOLBAR -->
+<div class="toolbar">
+  <span class="tb-info">点击单元格直接编辑 · 点击列标题批量填充 · 拖拽文件上传</span>
+  <div class="spacer"></div>
+  <button class="tbbtn" id="btnSelAll" onclick="selectAll(true)">全选</button>
+  <button class="tbbtn" onclick="selectAll(false)">取消全选</button>
+  <button class="tbbtn" onclick="resetAll()"><svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M11.534 7h3.932a.25.25 0 0 1 .192.41l-1.966 2.36a.25.25 0 0 1-.384 0l-1.966-2.36a.25.25 0 0 1 .192-.41zm-11 2h3.932a.25.25 0 0 0 .192-.41L2.692 6.23a.25.25 0 0 0-.384 0L.342 8.59A.25.25 0 0 0 .534 9z"/><path fill-rule="evenodd" d="M8 3c-1.552 0-2.94.707-3.857 1.818a.5.5 0 1 1-.771-.636A6.002 6.002 0 0 1 13.917 7H12.9A5.002 5.002 0 0 0 8 3zM3.1 9a5.002 5.002 0 0 0 8.757 2.182.5.5 0 1 1 .771.636A6.002 6.002 0 0 1 2.083 9H3.1z"/></svg> 清空重置</button>
+</div>
+
+<!-- MAIN -->
+<div class="main" id="main">
+  <div class="drop-ov" id="dropOv"><svg width="24" height="24" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 1.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 2.707V11.5a.5.5 0 0 1-1 0V2.707L5.354 4.854a.5.5 0 1 1-.708-.708l3-3z"/></svg> 拖拽 JSON 文件到此处</div>
+
+  <!-- EMPTY -->
+  <div class="empty" id="emptyState" onclick="document.getElementById('fileInput').click()">
+    <div class="empty-ring"><svg width="32" height="32" viewBox="0 0 16 16" fill="currentColor" style="color:var(--t3)"><path d="M14 4.5V14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h5.5L14 4.5zm-3 0A1.5 1.5 0 0 1 9.5 3V1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V4.5h-2z"/></svg></div>
+    <div class="empty-title">上传 JSON 文件开始编辑</div>
+    <div class="empty-sub">支持批量上传多个 JSON 文件<br>自动解析所有字段，生成可编辑表格<br>点击任意单元格即可修改，点击列标题批量填充</div>
+  </div>
+
+  <!-- TABLE -->
+  <div class="tbl-wrap" id="tblWrap">
+    <table id="mainTable">
+      <thead id="thead"></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- MODAL: 批量填充列 -->
+<div class="overlay" id="fillOverlay">
+  <div class="modal">
+    <div class="modal-title">批量填充列：<span id="fillColName" style="color:var(--accent)"></span></div>
+    <div class="modal-sub">将对所有<b style="color:var(--t1)">已勾选</b>的行填充相同的值。数组类型请用逗号分隔。</div>
+    <label class="modal-lbl">字段类型</label>
+    <select class="modal-sel" id="fillType" onchange="onFillTypeChange()">
+      <option value="string">字符串 (string)</option>
+      <option value="number">数字 (number)</option>
+      <option value="boolean">布尔值 (boolean)</option>
+      <option value="array">数组 (array)</option>
+      <option value="null">null</option>
+    </select>
+    <div id="fillValWrap">
+      <label class="modal-lbl">新值</label>
+      <input class="modal-inp" id="fillVal" placeholder="输入值...">
+    </div>
+    <div id="fillBoolWrap" style="display:none">
+      <label class="modal-lbl">值</label>
+      <select class="modal-sel" id="fillBool"><option value="true">true</option><option value="false">false</option></select>
+    </div>
+    <div id="fillArrWrap" style="display:none">
+      <label class="modal-lbl">数组项（每行一项或逗号分隔）</label>
+      <div class="tag-row" id="fillTags"></div>
+      <div class="tag-add-row">
+        <input class="modal-inp" id="fillTagInput" placeholder="输入后按回车添加..." style="margin-bottom:0;flex:1">
+        <button class="mbtn" onclick="addFillTag()">添加</button>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="mbtn" onclick="closeModal('fillOverlay')">取消</button>
+      <button class="mbtn primary" onclick="confirmFill()">批量填充</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: 添加字段列 -->
+<div class="overlay" id="addColOverlay">
+  <div class="modal">
+    <div class="modal-title">添加新字段列</div>
+    <div class="modal-sub">为所有 JSON 文件添加一个新字段，默认值为空。</div>
+    <label class="modal-lbl">字段名</label>
+    <input class="modal-inp" id="newColName" placeholder="例如：author">
+    <label class="modal-lbl">默认值</label>
+    <input class="modal-inp" id="newColDefault" placeholder="留空则为空字符串">
+    <div class="modal-foot">
+      <button class="mbtn" onclick="closeModal('addColOverlay')">取消</button>
+      <button class="mbtn primary" onclick="confirmAddCol()">确认添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: 删除字段列 -->
+<div class="overlay" id="delColOverlay">
+  <div class="modal">
+    <div class="modal-title">删除字段列</div>
+    <div class="modal-sub">从所有文件中删除指定字段，此操作不可撤销。</div>
+    <label class="modal-lbl">选择要删除的字段</label>
+    <select class="modal-sel" id="delColSel"></select>
+    <div class="modal-foot">
+      <button class="mbtn" onclick="closeModal('delColOverlay')">取消</button>
+      <button class="mbtn danger" onclick="confirmDelCol()">确认删除</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+// ═══════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════
+const S = {
+  files: [],      // [{name, data}]
+  columns: [],    // field names (ordered)
+  editingCell: null
+};
+
+// ═══════════════════════════════════════
+// FILE UPLOAD
+// ═══════════════════════════════════════
+document.getElementById('fileInput').addEventListener('change', e => loadFiles(e.target.files));
+
+// Drag-drop
+const mainEl = document.getElementById('main');
+const dropOv = document.getElementById('dropOv');
+mainEl.addEventListener('dragover', e => { e.preventDefault(); dropOv.classList.add('show'); });
+mainEl.addEventListener('dragleave', e => { if (!mainEl.contains(e.relatedTarget)) dropOv.classList.remove('show'); });
+mainEl.addEventListener('drop', e => {
+  e.preventDefault(); dropOv.classList.remove('show');
+  const files = Array.from(e.dataTransfer.files).filter(f => f.name.endsWith('.json'));
+  loadFiles(files);
+});
+
+function loadFiles(files) {
+  let loaded = 0;
+  Array.from(files).forEach(file => {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        const data = JSON.parse(e.target.result);
+        // avoid duplicates by name
+        if (!S.files.find(f => f.name === file.name)) {
+          S.files.push({ name: file.name, data, selected: true });
+        }
+      } catch(err) { toast('解析失败：' + file.name, true); }
+      loaded++;
+      if (loaded === files.length) {
+        rebuildColumns();
+        renderTable();
+        updateStats();
+      }
+    };
+    reader.readAsText(file);
+  });
+}
+
+// ═══════════════════════════════════════
+// COLUMNS
+// ═══════════════════════════════════════
+function rebuildColumns() {
+  const seen = new Set(S.columns);
+  S.files.forEach(f => {
+    Object.keys(f.data).forEach(k => { if (!seen.has(k)) { seen.add(k); S.columns.push(k); } });
+  });
+}
+
+// ═══════════════════════════════════════
+// RENDER TABLE
+// ═══════════════════════════════════════
+function renderTable() {
+  const hasFiles = S.files.length > 0;
+  document.getElementById('emptyState').classList.toggle('hidden', hasFiles);
+  document.getElementById('tblWrap').classList.toggle('show', hasFiles);
+  if (!hasFiles) return;
+  renderHead();
+  renderBody();
+}
+
+function renderHead() {
+  const thead = document.getElementById('thead');
+  const cols = S.columns;
+  thead.innerHTML = `<tr>
+    <th><div class="th-in th-chk"><input type="checkbox" class="chk" id="chkAll" onchange="toggleAll(this.checked)"></div></th>
+    <th><div class="th-in th-fn"><span class="th-lbl">文件名</span></div></th>
+    ${cols.map((c,i) => `<th id="col-th-${i}"><div class="th-in" onclick="openFillModal(${i})"><span class="th-lbl" title="${c}">${c}</span><span class="th-edit">⬇ 批量填充</span></div></th>`).join('')}
+  </tr>`;
+}
+
+function renderBody() {
+  const tbody = document.getElementById('tbody');
+  tbody.innerHTML = S.files.map((f, ri) => {
+    const cells = S.columns.map((col, ci) => {
+      const val = f.data.hasOwnProperty(col) ? f.data[col] : undefined;
+      return `<td><div class="cell ${cellClass(val)}" onclick="startEdit(${ri},${ci},this)" data-row="${ri}" data-col="${ci}">${displayVal(val)}</div></td>`;
+    }).join('');
+    return `<tr id="row-${ri}" class="${f.selected ? 'sel' : ''}">
+      <td class="td-chk"><input type="checkbox" class="chk" ${f.selected ? 'checked' : ''} onchange="toggleRow(${ri},this.checked)"></td>
+      <td class="td-fn"><div class="fn-in"><div class="fdot"></div>${f.name}</div></td>
+      ${cells}
+    </tr>`;
+  }).join('');
+}
+
+function cellClass(val) {
+  if (val === undefined || val === null) return 'v-null';
+  if (typeof val === 'boolean') return 'v-bool';
+  if (typeof val === 'number') return 'v-num';
+  if (Array.isArray(val)) return 'v-arr';
+  if (typeof val === 'object') return 'v-obj';
+  return 'v-str';
+}
+
+function displayVal(val) {
+  if (val === undefined) return '<i style="color:var(--t3)">—</i>';
+  if (val === null) return '<i>null</i>';
+  if (Array.isArray(val)) return `[${val.map(v => JSON.stringify(v)).join(', ')}]`;
+  if (typeof val === 'object') return JSON.stringify(val);
+  return String(val);
+}
+
+// ═══════════════════════════════════════
+// INLINE CELL EDITING
+// ═══════════════════════════════════════
+function startEdit(ri, ci, el) {
+  if (S.editingCell) commitEdit();
+  S.editingCell = { ri, ci, el };
+  const col = S.columns[ci];
+  const val = S.files[ri].data[col];
+  const raw = (val === undefined || val === null) ? '' :
+    (Array.isArray(val) || typeof val === 'object') ? JSON.stringify(val) : String(val);
+  el.classList.add('editing');
+  el.innerHTML = `<input id="activeInput" value="${escHtml(raw)}" autocomplete="off">`;
+  const inp = el.querySelector('input');
+  inp.focus();
+  inp.select();
+  inp.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { commitEdit(); e.preventDefault(); }
+    if (e.key === 'Escape') { cancelEdit(); e.preventDefault(); }
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      commitEdit();
+      // move to next cell
+      const nextCi = e.shiftKey ? ci - 1 : ci + 1;
+      if (nextCi >= 0 && nextCi < S.columns.length) {
+        const nextEl = document.querySelector(`[data-row="${ri}"][data-col="${nextCi}"]`);
+        if (nextEl) startEdit(ri, nextCi, nextEl);
+      }
+    }
+  });
+}
+
+function commitEdit() {
+  if (!S.editingCell) return;
+  const { ri, ci, el } = S.editingCell;
+  const inp = el.querySelector('input');
+  if (!inp) { S.editingCell = null; return; }
+  const raw = inp.value.trim();
+  const col = S.columns[ci];
+  const oldVal = S.files[ri].data[col];
+  const newVal = parseInputVal(raw, oldVal);
+  S.files[ri].data[col] = newVal;
+  el.classList.remove('editing');
+  el.className = 'cell ' + cellClass(newVal);
+  el.innerHTML = displayVal(newVal);
+  el.setAttribute('onclick', `startEdit(${ri},${ci},this)`);
+  S.editingCell = null;
+  updateStats();
+}
+
+function cancelEdit() {
+  if (!S.editingCell) return;
+  const { ri, ci, el } = S.editingCell;
+  const col = S.columns[ci];
+  const val = S.files[ri].data[col];
+  el.classList.remove('editing');
+  el.className = 'cell ' + cellClass(val);
+  el.innerHTML = displayVal(val);
+  S.editingCell = null;
+}
+
+function parseInputVal(raw, oldVal) {
+  if (raw === '') return '';
+  if (raw === 'null') return null;
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  // try parse as JSON array/object
+  if ((raw.startsWith('[') && raw.endsWith(']')) || (raw.startsWith('{') && raw.endsWith('}'))) {
+    try { return JSON.parse(raw); } catch(e) {}
+  }
+  // preserve number type if old was number
+  if (typeof oldVal === 'number' && !isNaN(Number(raw))) return Number(raw);
+  // try number
+  if (!isNaN(Number(raw)) && raw !== '') return Number(raw);
+  return raw;
+}
+
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// click outside to commit
+document.addEventListener('mousedown', e => {
+  if (S.editingCell && !S.editingCell.el.contains(e.target)) commitEdit();
+});
+
+// ═══════════════════════════════════════
+// SELECTION
+// ═══════════════════════════════════════
+function toggleRow(ri, checked) {
+  S.files[ri].selected = checked;
+  document.getElementById(`row-${ri}`).classList.toggle('sel', checked);
+  updateStats();
+}
+
+function toggleAll(checked) {
+  S.files.forEach((f, i) => {
+    f.selected = checked;
+    const row = document.getElementById(`row-${i}`);
+    if (row) row.classList.toggle('sel', checked);
+    const chk = row ? row.querySelector('.chk') : null;
+    if (chk) chk.checked = checked;
+  });
+  updateStats();
+}
+
+function selectAll(v) {
+  document.getElementById('chkAll') && (document.getElementById('chkAll').checked = v);
+  toggleAll(v);
+}
+
+// ═══════════════════════════════════════
+// STATS
+// ═══════════════════════════════════════
+function updateStats() {
+  document.getElementById('statFiles').textContent = S.files.length;
+  document.getElementById('statSel').textContent = S.files.filter(f => f.selected).length;
+  document.getElementById('statCols').textContent = S.columns.length;
+}
+
+// ═══════════════════════════════════════
+// BATCH FILL MODAL
+// ═══════════════════════════════════════
+let fillColIdx = -1;
+let fillTags = [];
+
+function openFillModal(ci) {
+  fillColIdx = ci;
+  fillTags = [];
+  document.getElementById('fillColName').textContent = S.columns[ci];
+  document.getElementById('fillType').value = 'string';
+  document.getElementById('fillVal').value = '';
+  renderFillTags();
+  onFillTypeChange();
+  openModal('fillOverlay');
+  setTimeout(() => document.getElementById('fillVal').focus(), 150);
+}
+
+function onFillTypeChange() {
+  const t = document.getElementById('fillType').value;
+  document.getElementById('fillValWrap').style.display  = (t === 'string' || t === 'number') ? '' : 'none';
+  document.getElementById('fillBoolWrap').style.display = t === 'boolean' ? '' : 'none';
+  document.getElementById('fillArrWrap').style.display  = t === 'array' ? '' : 'none';
+}
+
+function addFillTag() {
+  const inp = document.getElementById('fillTagInput');
+  const v = inp.value.trim();
+  if (v) { fillTags.push(v); inp.value = ''; renderFillTags(); }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && document.activeElement.id === 'fillTagInput') addFillTag();
+});
+
+function renderFillTags() {
+  const wrap = document.getElementById('fillTags');
+  wrap.innerHTML = fillTags.map((t,i) =>
+    `<span class="tag">${escHtml(t)}<span class="tag-x" onclick="fillTags.splice(${i},1);renderFillTags()">×</span></span>`
+  ).join('');
+}
+
+function confirmFill() {
+  const type = document.getElementById('fillType').value;
+  let val;
+  if (type === 'null') { val = null; }
+  else if (type === 'boolean') { val = document.getElementById('fillBool').value === 'true'; }
+  else if (type === 'array') { val = [...fillTags]; }
+  else if (type === 'number') {
+    val = Number(document.getElementById('fillVal').value);
+    if (isNaN(val)) { toast('请输入有效数字', true); return; }
+  } else { val = document.getElementById('fillVal').value; }
+
+  const col = S.columns[fillColIdx];
+  let count = 0;
+  S.files.forEach((f, ri) => {
+    if (!f.selected) return;
+    f.data[col] = Array.isArray(val) ? [...val] : val;
+    // update cell in DOM
+    const cellEl = document.querySelector(`[data-row="${ri}"][data-col="${fillColIdx}"]`);
+    if (cellEl) {
+      cellEl.className = 'cell ' + cellClass(val);
+      cellEl.innerHTML = displayVal(val);
+    }
+    count++;
+  });
+  closeModal('fillOverlay');
+  toast(`已填充 ${count} 行的「${col}」字段`);
+  updateStats();
+}
+
+// ═══════════════════════════════════════
+// ADD / DELETE COLUMN
+// ═══════════════════════════════════════
+function openAddColModal() {
+  if (S.files.length === 0) { toast('请先上传文件', true); return; }
+  document.getElementById('newColName').value = '';
+  document.getElementById('newColDefault').value = '';
+  openModal('addColOverlay');
+  setTimeout(() => document.getElementById('newColName').focus(), 150);
+}
+
+function confirmAddCol() {
+  const name = document.getElementById('newColName').value.trim();
+  if (!name) { toast('请输入字段名', true); return; }
+  if (S.columns.includes(name)) { toast('字段已存在', true); return; }
+  const def = document.getElementById('newColDefault').value;
+  S.columns.push(name);
+  S.files.forEach(f => { f.data[name] = def; });
+  closeModal('addColOverlay');
+  renderTable();
+  updateStats();
+  toast(`已添加字段「${name}」`);
+}
+
+function openDelColModal() {
+  if (S.columns.length === 0) { toast('没有可删除的字段', true); return; }
+  const sel = document.getElementById('delColSel');
+  sel.innerHTML = S.columns.map(c => `<option value="${c}">${c}</option>`).join('');
+  openModal('delColOverlay');
+}
+
+function confirmDelCol() {
+  const col = document.getElementById('delColSel').value;
+  S.columns = S.columns.filter(c => c !== col);
+  S.files.forEach(f => delete f.data[col]);
+  closeModal('delColOverlay');
+  renderTable();
+  updateStats();
+  toast(`已删除字段「${col}」`);
+}
+
+// ═══════════════════════════════════════
+// EXPORT
+// ═══════════════════════════════════════
+async function exportSelected(format) {
+  const sel = S.files.filter(f => f.selected);
+  if (sel.length === 0) { toast('请先勾选要导出的文件', true); return; }
+  const ts = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+  if (format === 'jsonl') {
+    // 每个文件单独美化，文件间用换行分隔
+    const content = sel.map(f => JSON.stringify(f.data, null, 2)).join('\n');
+    const filename = sel.length === 1 ? sel[0].name : `export_${ts}.json`;
+    download(new Blob([content], {type:'application/json'}), filename);
+    toast(`已导出 ${sel.length} 个文件`);
+  } else {
+    if (!window.JSZip) { toast('JSZip 加载失败', true); return; }
+    if (sel.length === 1) {
+      // 单文件直接下载，保留原文件名
+      const content = JSON.stringify(sel[0].data, null, 2);
+      download(new Blob([content], {type:'application/json'}), sel[0].name);
+      toast(`已导出：${sel[0].name}`);
+      return;
+    }
+    const zip = new JSZip();
+    sel.forEach(f => zip.file(f.name, JSON.stringify(f.data, null, 2)));
+    const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
+    download(blob, `json_export_${ts}.zip`);
+    toast(`已打包导出 ${sel.length} 个文件`);
+  }
+}
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(a.href);
+}
+
+// ═══════════════════════════════════════
+// RESET
+// ═══════════════════════════════════════
+function resetAll() {
+  if (S.files.length > 0 && !confirm('确定清空所有数据？')) return;
+  S.files = [];
+  S.columns = [];
+  S.editingCell = null;
+  document.getElementById('fileInput').value = '';
+  renderTable();
+  updateStats();
+}
+
+// ═══════════════════════════════════════
+// MODAL HELPERS
+// ═══════════════════════════════════════
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+// Close modal on overlay click
+document.querySelectorAll('.overlay').forEach(ov => {
+  ov.addEventListener('click', e => { if (e.target === ov) ov.classList.remove('open'); });
+});
+
+// ESC closes any open modal
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') {
+    document.querySelectorAll('.overlay.open').forEach(ov => ov.classList.remove('open'));
+    if (S.editingCell) cancelEdit();
+  }
+});
+
+// Ctrl/Cmd+S to export
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+    e.preventDefault();
+    exportSelected('zip');
+  }
+});
+
+// ═══════════════════════════════════════
+// TOAST
+// ═══════════════════════════════════════
+function toast(msg, isErr = false) {
+  const wrap = document.getElementById('toastWrap');
+  const el = document.createElement('div');
+  el.className = 'toast' + (isErr ? ' err' : '');
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// init stats
+updateStats();
+</script>
+</body>
+</html>
