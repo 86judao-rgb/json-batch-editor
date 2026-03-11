@@ -1,11 +1,148 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8">
-  <meta http-equiv="refresh" content="0; url=json_table_editor.html">
-  <title>JSON Table Editor</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON Table Editor</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <script>window.location.href = 'json_table_editor.html';</script>
+<input type="file" id="fileInput" accept=".json" multiple style="display:none">
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <div class="logo"><div class="logo-box">{}</div>JSON Table Editor</div>
+  <div class="sep"></div>
+  <button class="tbtn accent" onclick="document.getElementById('fileInput').click()">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 1.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 2.707V11.5a.5.5 0 0 1-1 0V2.707L5.354 4.854a.5.5 0 1 1-.708-.708l3-3z"/></svg>
+    上传 JSON
+  </button>
+  <button class="tbtn" onclick="openAddColModal()">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 4a.5.5 0 0 1 .5.5v3h3a.5.5 0 0 1 0 1h-3v3a.5.5 0 0 1-1 0v-3h-3a.5.5 0 0 1 0-1h3v-3A.5.5 0 0 1 8 4z"/></svg>
+    添加字段列
+  </button>
+  <button class="tbtn" onclick="openDelColModal()">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M6.5 1h3a.5.5 0 0 1 .5.5v1H6v-1a.5.5 0 0 1 .5-.5ZM11 2.5v-1A1.5 1.5 0 0 0 9.5 0h-3A1.5 1.5 0 0 0 5 1.5v1H2.506a.58.58 0 0 0-.01 0H1.5a.5.5 0 0 0 0 1h.538l.853 10.66A2 2 0 0 0 4.885 16h6.23a2 2 0 0 0 1.994-1.84l.853-10.66h.538a.5.5 0 0 0 0-1h-.995a.59.59 0 0 0-.01 0H11Zm1.958 1-.846 10.58a1 1 0 0 1-.997.92h-6.23a1 1 0 0 1-.997-.92L3.042 3.5h9.916Zm-7.487 1a.5.5 0 0 1 .528.47l.5 8.5a.5.5 0 0 1-.998.06L5 5.03a.5.5 0 0 1 .47-.53Zm5.058 0a.5.5 0 0 1 .47.53l-.5 8.5a.5.5 0 1 1-.998-.06l.5-8.5a.5.5 0 0 1 .528-.47ZM8 4.5a.5.5 0 0 1 .5.5v8.5a.5.5 0 0 1-1 0V5a.5.5 0 0 1 .5-.5Z"/></svg>
+    删除字段列
+  </button>
+  <div class="sep"></div>
+  <button class="tbtn" onclick="exportSelected('zip')">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 11.854a.5.5 0 0 0 .708 0l3-3a.5.5 0 0 0-.708-.708L8.5 10.293V1.5a.5.5 0 0 0-1 0v8.793L5.354 8.146a.5.5 0 1 0-.708.708l3 3z"/></svg>
+    导出 ZIP
+  </button>
+  <button class="tbtn" onclick="exportSelected('jsonl')">导出 JSON Lines</button>
+  <button class="tbtn" onclick="exportMerged()" title="将同源拆分记录合并回一个文件，格式为 NDJSON">合并导出 NDJSON</button>
+  <div class="spacer"></div>
+  <div class="pill">文件 <span class="pill-n" id="statFiles">0</span> &nbsp;|&nbsp; 已选 <span class="pill-n" id="statSel">0</span> &nbsp;|&nbsp; 字段 <span class="pill-n" id="statCols">0</span></div>
+</div>
+
+<!-- TOOLBAR -->
+<div class="toolbar">
+  <span class="tb-info">点击单元格直接编辑 · 点击列标题批量填充 · 拖拽文件上传</span>
+  <div class="spacer"></div>
+  <button class="tbbtn" onclick="selectAll(true)">全选</button>
+  <button class="tbbtn" onclick="selectAll(false)">取消全选</button>
+  <button class="tbbtn" onclick="resetAll()">
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><path d="M11.534 7h3.932a.25.25 0 0 1 .192.41l-1.966 2.36a.25.25 0 0 1-.384 0l-1.966-2.36a.25.25 0 0 1 .192-.41zm-11 2h3.932a.25.25 0 0 0 .192-.41L2.692 6.23a.25.25 0 0 0-.384 0L.342 8.59A.25.25 0 0 0 .534 9z"/><path fill-rule="evenodd" d="M8 3c-1.552 0-2.94.707-3.857 1.818a.5.5 0 1 1-.771-.636A6.002 6.002 0 0 1 13.917 7H12.9A5.002 5.002 0 0 0 8 3zM3.1 9a5.002 5.002 0 0 0 8.757 2.182.5.5 0 1 1 .771.636A6.002 6.002 0 0 1 2.083 9H3.1z"/></svg>
+    清空重置
+  </button>
+</div>
+
+<!-- MAIN -->
+<div class="main" id="main">
+  <div class="drop-ov" id="dropOv">
+    <svg width="24" height="24" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z"/><path d="M7.646 1.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 2.707V11.5a.5.5 0 0 1-1 0V2.707L5.354 4.854a.5.5 0 1 1-.708-.708l3-3z"/></svg>
+    拖拽 JSON 文件到此处
+  </div>
+
+  <!-- EMPTY -->
+  <div class="empty" id="emptyState" onclick="document.getElementById('fileInput').click()">
+    <div class="empty-ring">
+      <svg width="32" height="32" viewBox="0 0 16 16" fill="currentColor" style="color:var(--t3)"><path d="M14 4.5V14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h5.5L14 4.5zm-3 0A1.5 1.5 0 0 1 9.5 3V1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V4.5h-2z"/></svg>
+    </div>
+    <div class="empty-title">上传 JSON 文件开始编辑</div>
+    <div class="empty-sub">支持批量上传多个 JSON 文件<br>自动识别标准 JSON、JSON 数组、NDJSON（每行一个对象）<br>组合文件自动拆分为独立行，点击单元格直接修改</div>
+  </div>
+
+  <!-- TABLE -->
+  <div class="tbl-wrap" id="tblWrap">
+    <table id="mainTable">
+      <thead id="thead"></thead>
+      <tbody id="tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- MODAL: 批量填充列 -->
+<div class="overlay" id="fillOverlay">
+  <div class="modal">
+    <div class="modal-title">批量填充列：<span id="fillColName" style="color:var(--accent)"></span></div>
+    <div class="modal-sub">将对所有<b style="color:var(--t1)">已勾选</b>的行填充相同的值。数组类型请用逗号分隔。</div>
+    <label class="modal-lbl">字段类型</label>
+    <select class="modal-sel" id="fillType" onchange="onFillTypeChange()">
+      <option value="string">字符串 (string)</option>
+      <option value="number">数字 (number)</option>
+      <option value="boolean">布尔值 (boolean)</option>
+      <option value="array">数组 (array)</option>
+      <option value="null">null</option>
+    </select>
+    <div id="fillValWrap">
+      <label class="modal-lbl">新值</label>
+      <input class="modal-inp" id="fillVal" placeholder="输入值...">
+    </div>
+    <div id="fillBoolWrap" style="display:none">
+      <label class="modal-lbl">值</label>
+      <select class="modal-sel" id="fillBool"><option value="true">true</option><option value="false">false</option></select>
+    </div>
+    <div id="fillArrWrap" style="display:none">
+      <label class="modal-lbl">数组项（每行一项或逗号分隔）</label>
+      <div class="tag-row" id="fillTags"></div>
+      <div class="tag-add-row">
+        <input class="modal-inp" id="fillTagInput" placeholder="输入后按回车添加..." style="margin-bottom:0;flex:1">
+        <button class="mbtn" onclick="addFillTag()">添加</button>
+      </div>
+    </div>
+    <div class="modal-foot">
+      <button class="mbtn" onclick="closeModal('fillOverlay')">取消</button>
+      <button class="mbtn primary" onclick="confirmFill()">批量填充</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: 添加字段列 -->
+<div class="overlay" id="addColOverlay">
+  <div class="modal">
+    <div class="modal-title">添加新字段列</div>
+    <div class="modal-sub">为所有 JSON 文件添加一个新字段，默认值为空。</div>
+    <label class="modal-lbl">字段名</label>
+    <input class="modal-inp" id="newColName" placeholder="例如：author">
+    <label class="modal-lbl">默认值</label>
+    <input class="modal-inp" id="newColDefault" placeholder="留空则为空字符串">
+    <div class="modal-foot">
+      <button class="mbtn" onclick="closeModal('addColOverlay')">取消</button>
+      <button class="mbtn primary" onclick="confirmAddCol()">确认添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL: 删除字段列 -->
+<div class="overlay" id="delColOverlay">
+  <div class="modal">
+    <div class="modal-title">删除字段列</div>
+    <div class="modal-sub">从所有文件中删除指定字段，此操作不可撤销。</div>
+    <label class="modal-lbl">选择要删除的字段</label>
+    <select class="modal-sel" id="delColSel"></select>
+    <div class="modal-foot">
+      <button class="mbtn" onclick="closeModal('delColOverlay')">取消</button>
+      <button class="mbtn danger" onclick="confirmDelCol()">确认删除</button>
+    </div>
+  </div>
+</div>
+
+<!-- TOAST -->
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="app.js"></script>
 </body>
 </html>

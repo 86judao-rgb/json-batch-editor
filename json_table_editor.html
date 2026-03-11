@@ -153,6 +153,7 @@ thead th.col-highlight .th-in { background:var(--accent-dim); }
     导出 ZIP
   </button>
   <button class="tbtn" onclick="exportSelected('jsonl')">导出 JSON Lines</button>
+  <button class="tbtn" onclick="exportMerged('ndjson')" title="将同源拆分记录合并回一个文件，格式为 NDJSON">合并导出 NDJSON</button>
   <div class="spacer"></div>
   <div class="pill">文件 <span class="pill-n" id="statFiles">0</span> &nbsp;|  已选 <span class="pill-n" id="statSel">0</span> &nbsp;|  字段 <span class="pill-n" id="statCols">0</span></div>
 </div>
@@ -174,7 +175,7 @@ thead th.col-highlight .th-in { background:var(--accent-dim); }
   <div class="empty" id="emptyState" onclick="document.getElementById('fileInput').click()">
     <div class="empty-ring"><svg width="32" height="32" viewBox="0 0 16 16" fill="currentColor" style="color:var(--t3)"><path d="M14 4.5V14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h5.5L14 4.5zm-3 0A1.5 1.5 0 0 1 9.5 3V1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V4.5h-2z"/></svg></div>
     <div class="empty-title">上传 JSON 文件开始编辑</div>
-    <div class="empty-sub">支持批量上传多个 JSON 文件<br>自动解析所有字段，生成可编辑表格<br>点击任意单元格即可修改，点击列标题批量填充</div>
+    <div class="empty-sub">支持批量上传多个 JSON 文件<br>自动识别标准 JSON、JSON 数组、NDJSON（每行一个对象）<br>组合文件自动拆分为独立行，点击单元格直接修改</div>
   </div>
 
   <!-- TABLE -->
@@ -281,20 +282,86 @@ mainEl.addEventListener('drop', e => {
   loadFiles(files);
 });
 
+function parseJsonFile(text, fileName) {
+  // Try standard JSON parse first
+  const trimmed = text.trim();
+  try {
+    const parsed = JSON.parse(trimmed);
+    // JSON Array of objects → treat each element as a separate record
+    if (Array.isArray(parsed)) {
+      if (parsed.length === 0) return [];
+      // If array items are objects, split into records
+      if (typeof parsed[0] === 'object' && parsed[0] !== null && !Array.isArray(parsed[0])) {
+        const baseName = fileName.replace(/\.json$/i, '');
+        return parsed.map((item, i) => ({
+          name: `${baseName}__${i + 1}.json`,
+          data: item,
+          selected: true,
+          _sourceFile: fileName,
+          _sourceIndex: i
+        }));
+      }
+      // Array of non-objects → treat whole file as single record
+      return [{ name: fileName, data: parsed, selected: true }];
+    }
+    // Single object → single record
+    if (typeof parsed === 'object' && parsed !== null) {
+      return [{ name: fileName, data: parsed, selected: true }];
+    }
+    return [{ name: fileName, data: parsed, selected: true }];
+  } catch(e) {
+    // Standard parse failed → try NDJSON (one JSON object per line)
+    const lines = trimmed.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+    const records = [];
+    let allParsed = true;
+    lines.forEach((line, i) => {
+      try {
+        const obj = JSON.parse(line);
+        records.push(obj);
+      } catch(e2) { allParsed = false; }
+    });
+    if (allParsed && records.length > 0) {
+      const baseName = fileName.replace(/\.json$/i, '');
+      if (records.length === 1) {
+        return [{ name: fileName, data: records[0], selected: true }];
+      }
+      return records.map((item, i) => ({
+        name: `${baseName}__${i + 1}.json`,
+        data: item,
+        selected: true,
+        _sourceFile: fileName,
+        _sourceIndex: i
+      }));
+    }
+    return null; // parse failed
+  }
+}
+
 function loadFiles(files) {
   let loaded = 0;
+  const total = Array.from(files).length;
   Array.from(files).forEach(file => {
     const reader = new FileReader();
     reader.onload = e => {
-      try {
-        const data = JSON.parse(e.target.result);
-        // avoid duplicates by name
-        if (!S.files.find(f => f.name === file.name)) {
-          S.files.push({ name: file.name, data, selected: true });
+      const records = parseJsonFile(e.target.result, file.name);
+      if (records === null) {
+        toast('解析失败：' + file.name, true);
+      } else {
+        // Check if this is a composite file (multiple records split from one file)
+        const isComposite = records.length > 1;
+        let addedCount = 0;
+        records.forEach(rec => {
+          if (!S.files.find(f => f.name === rec.name)) {
+            S.files.push(rec);
+            addedCount++;
+          }
+        });
+        if (isComposite && addedCount > 0) {
+          toast(`「${file.name}」已拆分为 ${addedCount} 条记录`);
         }
-      } catch(err) { toast('解析失败：' + file.name, true); }
+      }
       loaded++;
-      if (loaded === files.length) {
+      if (loaded === total) {
         rebuildColumns();
         renderTable();
         updateStats();
@@ -343,9 +410,11 @@ function renderBody() {
       const val = f.data.hasOwnProperty(col) ? f.data[col] : undefined;
       return `<td><div class="cell ${cellClass(val)}" onclick="startEdit(${ri},${ci},this)" data-row="${ri}" data-col="${ci}">${displayVal(val)}</div></td>`;
     }).join('');
+    const srcBadge = f._sourceFile ? `<span style="font-size:9px;padding:1px 5px;border-radius:3px;background:rgba(0,212,170,0.12);color:var(--accent);border:1px solid rgba(0,212,170,0.3);margin-left:5px;font-family:'JetBrains Mono',monospace;">#${f._sourceIndex + 1}</span>` : '';
+    const displayName = f._sourceFile ? f._sourceFile : f.name;
     return `<tr id="row-${ri}" class="${f.selected ? 'sel' : ''}">
       <td class="td-chk"><input type="checkbox" class="chk" ${f.selected ? 'checked' : ''} onchange="toggleRow(${ri},this.checked)"></td>
-      <td class="td-fn"><div class="fn-in"><div class="fdot"></div>${f.name}</div></td>
+      <td class="td-fn"><div class="fn-in"><div class="fdot"></div>${displayName}${srcBadge}</div></td>
       ${cells}
     </tr>`;
   }).join('');
@@ -626,6 +695,57 @@ async function exportSelected(format) {
     const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
     download(blob, `json_export_${ts}.zip`);
     toast(`已打包导出 ${sel.length} 个文件`);
+  }
+}
+
+// Merge-export: group selected records by _sourceFile, emit NDJSON per source
+async function exportMerged(format) {
+  const sel = S.files.filter(f => f.selected);
+  if (sel.length === 0) { toast('请先勾选要导出的文件', true); return; }
+  const ts = new Date().toISOString().slice(0,19).replace(/[:T]/g,'-');
+
+  // Group by source file (records that came from the same composite file)
+  const groups = {};
+  sel.forEach(f => {
+    const key = f._sourceFile || f.name;
+    if (!groups[key]) groups[key] = [];
+    groups[key].push(f);
+  });
+
+  const groupKeys = Object.keys(groups);
+  if (groupKeys.length === 1 && groups[groupKeys[0]].length === 1) {
+    // Only one record, no merging needed
+    const f = groups[groupKeys[0]][0];
+    const content = JSON.stringify(f.data, null, 2);
+    download(new Blob([content], {type:'application/json'}), f._sourceFile || f.name);
+    toast(`已导出：${f._sourceFile || f.name}`);
+    return;
+  }
+
+  if (groupKeys.length === 1) {
+    // All from same source → single NDJSON file
+    const key = groupKeys[0];
+    const recs = groups[key];
+    const content = recs.map(f => JSON.stringify(f.data)).join('\n');
+    const outName = key;
+    download(new Blob([content], {type:'application/json'}), outName);
+    toast(`已合并导出 ${recs.length} 条记录 → ${outName}`);
+  } else {
+    // Multiple source files → zip
+    if (!window.JSZip) { toast('JSZip 加载失败', true); return; }
+    const zip = new JSZip();
+    groupKeys.forEach(key => {
+      const recs = groups[key];
+      if (recs.length === 1 && !recs[0]._sourceFile) {
+        zip.file(key, JSON.stringify(recs[0].data, null, 2));
+      } else {
+        const content = recs.map(f => JSON.stringify(f.data)).join('\n');
+        zip.file(key, content);
+      }
+    });
+    const blob = await zip.generateAsync({type:'blob', compression:'DEFLATE'});
+    download(blob, `merged_export_${ts}.zip`);
+    toast(`已合并导出 ${groupKeys.length} 个文件`);
   }
 }
 
